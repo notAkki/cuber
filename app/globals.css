@@ -91,7 +91,9 @@ button:not(.timer-target):focus-visible, textarea:focus-visible, input:focus-vis
 .app-shell {
   --gutter: clamp(16px, 4vw, 56px);
   display: grid; grid-template-rows: auto minmax(0, 1fr);
-  height: 100dvh; padding: env(safe-area-inset-top) max(var(--gutter), env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  height: 100dvh; padding: var(--safe-top) max(var(--gutter), env(safe-area-inset-right)) var(--safe-bottom) max(var(--gutter), env(safe-area-inset-left));
   position: relative; isolation: isolate;
 }
 .topbar { height: clamp(48px, 9dvh, 76px); }
@@ -489,14 +491,23 @@ kbd {
 @media (min-width: 1051px) {
   .practice { width: min(calc(100% - clamp(350px, 37vw, 515px)), 760px); }
 }
+.review-dismiss {
+  position: absolute; inset: 0; z-index: 4; width: 100%; background: var(--page);
+}
+.review-dismiss:focus-visible { background: var(--page); }
 @media (max-width: 1050px) {
+  .app-shell[data-reviewing="true"] :is(.topbar, .practice, .corner-tools, nav[aria-label="Session panels"]) {
+    visibility: hidden;
+  }
   .side-panel {
-    width: min(280px, calc(100% - 108px));
+    top: calc((100% + var(--safe-top) - var(--safe-bottom)) / 2);
+    left: max(24px, env(safe-area-inset-left)); right: max(24px, env(safe-area-inset-right));
+    width: auto; max-width: 390px; margin-inline: auto;
+    max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 48px);
+    z-index: 5;
   }
-  .history-rail { width: min(175px, calc(100% - 108px)); max-height: min(77dvh, calc(100dvh - 116px)); }
-  .app-shell[data-side-open="true"][data-phase="idle"] :is(.practice, .corner-tools) {
-    opacity: 0; visibility: hidden; pointer-events: none;
-  }
+  .row-actions { left: auto; right: 0; }
+  .dialog::backdrop { backdrop-filter: none; }
 }
 @media (max-width: 600px) {
   .app-shell { --gutter: 16px; }

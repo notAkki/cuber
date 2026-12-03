@@ -47,6 +47,7 @@ export default function Home() {
   const activeSolve = solves.find(solve => solve.id === selected);
   const stats = useMemo(() => summarize(solves), [solves]);
   const historyOpen = Boolean(preferences.history) && !(compact && statsOpen);
+  const reviewing = compact && (historyOpen || statsOpen);
   const latest = solves[0];
   const showIntro = loaded && !preferences.hasSolved && !solves.length;
   const rollingAo5 = useMemo(() => solves.map((_, index) => average(solves, 5, index)), [solves]);
@@ -89,6 +90,7 @@ export default function Home() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = preferences.theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", preferences.theme === "dark" ? "#111111" : "#efefed");
     document.documentElement.dataset.accent = preferences.accent;
     document.documentElement.style.setProperty("--chroma-range", `${preferences.chromaRange}deg`);
     document.documentElement.style.setProperty("--chroma-duration", `${16 / preferences.chromaSpeed}s`);
@@ -171,7 +173,7 @@ export default function Home() {
     void nextScramble();
   }, [latest, scramble, nextScramble]);
 
-  const { phase, elapsed, press, release, cancel, activate } = useTimer(loaded && scrambleState === "ready" && !panelOpen, finish);
+  const { phase, elapsed, press, release, cancel, activate } = useTimer(loaded && scrambleState === "ready" && !panelOpen && !reviewing, finish);
   const busy = phase !== "idle";
   const running = phase === "running";
 
@@ -197,6 +199,24 @@ export default function Home() {
     setStatsOpen(value => !value);
     focusTimer();
   };
+  const dismissReview = useCallback(() => {
+    setStatsOpen(false);
+    setPreferences(previous => ({ ...previous, history: false }));
+    requestAnimationFrame(() => timerTarget.current?.focus({ preventScroll: true }));
+  }, []);
+
+  useEffect(() => {
+    if (!reviewing) return;
+    if (!panelOpen) {
+      document.querySelector<HTMLButtonElement>('.side-panel[data-open="true"] .review-close')?.focus({ preventScroll: true });
+    }
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !panelOpen) dismissReview();
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
+  }, [reviewing, panelOpen, statsOpen, dismissReview]);
+
   const togglePenalty = (solve: Solve, penalty: Penalty) => {
     updateSolve(solve.id, { penalty: solve.penalty === penalty ? "none" : penalty });
     if (!compact || !historyOpen) focusTimer();
@@ -232,7 +252,7 @@ export default function Home() {
     showIntro && scrambleState === "ready" ? "Ready to solve" : "";
 
   const handleTimerPress = (event: PointerEvent<HTMLDivElement>) => {
-    if (!event.isPrimary || event.button !== 0 || timerPointer.current !== null || panelOpen ||
+    if (!event.isPrimary || event.button !== 0 || timerPointer.current !== null || panelOpen || reviewing ||
       accentPicker.current?.matches(":popover-open") || !(event.target instanceof Element)) return;
 
     const onTimer = event.target.closest(".timer-target");
@@ -256,7 +276,7 @@ export default function Home() {
   };
 
   return (
-    <div className="app-shell" data-phase={phase} data-side-open={historyOpen || statsOpen}
+    <div className="app-shell" data-phase={phase} data-reviewing={reviewing}
       onPointerDown={handleTimerPress}
       onPointerUp={event => endTimerPress(event)}
       onPointerCancel={event => endTimerPress(event, true)}
@@ -264,7 +284,7 @@ export default function Home() {
       onContextMenu={event => {
         if (timerPointer.current !== null || (event.target instanceof Element && event.target.closest(".timer-target"))) event.preventDefault();
       }}>
-      <header className="topbar fade-during-solve flex items-center justify-between" inert={busy}>
+      <header className="topbar fade-during-solve flex items-center justify-between" inert={busy || reviewing}>
         <h1 className="brand flex items-center gap-2.5"><CuberMark /> Cuber</h1>
         <div className="flex items-center gap-1">
           <div className="help-anchor" onKeyDown={event => {
@@ -332,7 +352,7 @@ export default function Home() {
             {solveFlash.difference < 0 ? "−" : "+"}{time(Math.abs(solveFlash.difference))}
           </span>
         )}
-        <section className="practice" aria-label="3×3 timer">
+        <section className="practice" aria-label="3×3 timer" inert={reviewing}>
           <div className="practice-top fade-during-solve" inert={busy}>
             <div className="scramble-block">
               <div className="scramble-heading flex items-center gap-3">
@@ -385,7 +405,7 @@ export default function Home() {
           </div>
         </section>
 
-        <div className="corner-tools fade-during-solve" inert={busy}>
+        <div className="corner-tools fade-during-solve" inert={busy || reviewing}>
           <button className="cube-preview" aria-label="Generate a new scramble from the cube preview" title="New scramble"
             disabled={busy || scrambleState === "loading"} onMouseDown={event => event.preventDefault()} onClick={() => {
               void nextScramble();
@@ -401,6 +421,7 @@ export default function Home() {
             </dl>
           </section>
         </div>
+        {reviewing && <button className="review-dismiss" type="button" aria-label="Return to timer" onClick={dismissReview} />}
         <aside id="solve-history" className="side-panel history-rail fade-during-solve" aria-label="Solve history"
           data-open={historyOpen} data-more={solves.length > 0 && historyHasMore} inert={busy || !historyOpen}
           style={{ "--solve-digits": String(solves.length).length } as CSSProperties}>
@@ -408,7 +429,7 @@ export default function Home() {
             <h2>Solves</h2>
             <div className="flex items-center gap-1">
               {solves.length > 0 && <button className="icon-button small floating-icon" aria-label="Export solves as CSV" title="Export CSV" onClick={() => { exportSolves(solves); focusTimer(); }}><Download size={14} /></button>}
-              <button className="icon-button small floating-icon" aria-label="Hide solve history" title="Hide solve history" onClick={toggleHistory}><X size={15} /></button>
+              <button className="icon-button small floating-icon review-close" aria-label="Hide solve history" title="Hide solve history" onClick={reviewing ? dismissReview : toggleHistory}><X size={15} /></button>
             </div>
           </div>
           <div className="history-columns"><span aria-hidden="true" /><span>Time</span><span>Ao5</span></div>
@@ -431,11 +452,11 @@ export default function Home() {
           data-open={statsOpen} inert={busy || !statsOpen}>
           <div className="history-head">
             <h2>Analytics</h2>
-            <button className="icon-button small floating-icon" aria-label="Hide analytics" title="Hide analytics" onClick={toggleStats}><X size={15} /></button>
+            <button className="icon-button small floating-icon review-close" aria-label="Hide analytics" title="Hide analytics" onClick={reviewing ? dismissReview : toggleStats}><X size={15} /></button>
           </div>
           <SessionStats solves={solves} stats={stats} />
         </aside>
-        <nav aria-label="Session panels" inert={busy}>
+        <nav aria-label="Session panels" inert={busy || reviewing}>
           {!historyOpen && <EdgeHandle side="left" label="Solve history" controls="solve-history" icon={<History size={16} />} onToggle={toggleHistory} />}
           {!statsOpen && <EdgeHandle side="right" label="Detailed stats" controls="detailed-stats" icon={<BarChart3 size={16} />} onToggle={toggleStats} />}
         </nav>
