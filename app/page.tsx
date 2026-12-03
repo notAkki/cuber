@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { BarChart3, CircleHelp, Download, Eye, EyeOff, History, Palette, RefreshCw, X } from "lucide-react";
 import { CuberMark } from "./cuber-mark";
 import { EdgeHandle } from "./edge-handle";
@@ -39,6 +39,7 @@ export default function Home() {
   const modal = useRef<HTMLDialogElement>(null);
   const accentPicker = useRef<HTMLDivElement>(null);
   const timerTarget = useRef<HTMLButtonElement>(null);
+  const timerPointer = useRef<number | null>(null);
   const historyList = useRef<HTMLOListElement>(null);
   const scrollIdle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const initial = useRef(false);
@@ -230,8 +231,39 @@ export default function Home() {
   const prompt = phase === "holding" ? "Release to start" : running ? "Press to stop" :
     showIntro && scrambleState === "ready" ? "Ready to solve" : "";
 
+  const handleTimerPress = (event: PointerEvent<HTMLDivElement>) => {
+    if (!event.isPrimary || event.button !== 0 || timerPointer.current !== null || panelOpen ||
+      accentPicker.current?.matches(":popover-open") || !(event.target instanceof Element)) return;
+
+    const onTimer = event.target.closest(".timer-target");
+    if (!onTimer) {
+      if (event.pointerType !== "touch" && !window.matchMedia("(max-width: 600px)").matches) return;
+      if (event.target.closest("button, a, input, textarea, select, [contenteditable], dialog, .side-panel")) return;
+    }
+    if (!running && (phase !== "idle" || !loaded || scrambleState !== "ready")) return;
+
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    timerPointer.current = event.pointerId;
+    press("pointer");
+  };
+
+  const endTimerPress = (event: PointerEvent<HTMLDivElement>, cancelled = false) => {
+    if (timerPointer.current !== event.pointerId) return;
+    timerPointer.current = null;
+    if (cancelled) cancel();
+    else release("pointer");
+  };
+
   return (
-    <div className="app-shell" data-phase={phase} data-side-open={historyOpen || statsOpen}>
+    <div className="app-shell" data-phase={phase} data-side-open={historyOpen || statsOpen}
+      onPointerDown={handleTimerPress}
+      onPointerUp={event => endTimerPress(event)}
+      onPointerCancel={event => endTimerPress(event, true)}
+      onLostPointerCapture={event => endTimerPress(event, true)}
+      onContextMenu={event => {
+        if (timerPointer.current !== null || (event.target instanceof Element && event.target.closest(".timer-target"))) event.preventDefault();
+      }}>
       <header className="topbar fade-during-solve flex items-center justify-between" inert={busy}>
         <h1 className="brand flex items-center gap-2.5"><CuberMark /> Cuber</h1>
         <div className="flex items-center gap-1">
@@ -321,13 +353,7 @@ export default function Home() {
           <div className="timer-space">
             <button ref={timerTarget} type="button" className="timer-target"
               aria-label={running ? "Stop timer" : "Press and release to start timer"} aria-disabled={scrambleState !== "ready" && !running}
-              onPointerDown={event => {
-                if (event.button !== 0 || !event.isPrimary) return;
-                event.preventDefault();
-                event.currentTarget.setPointerCapture(event.pointerId);
-                press("pointer");
-              }}
-              onPointerUp={event => { if (event.isPrimary) release("pointer"); }} onPointerCancel={cancel} onLostPointerCapture={cancel} onBlur={cancel}
+              onBlur={cancel}
               onKeyDown={event => {
                 if ((event.code === "Space" || event.code === "Enter") && !event.repeat) {
                   event.preventDefault();
@@ -352,7 +378,7 @@ export default function Home() {
                 {deleted ? <button className="text-button" onClick={undoDelete}>Undo delete</button> : latest ?
                   <SolveActions solve={latest} onDelete={deleteSolve} onPenalty={togglePenalty} last /> : showIntro ? <>
                   <span className="keyboard-hint"><kbd>Space</kbd> Press and release to start</span>
-                  <span className="touch-hint">Touch and release to start</span>
+                  <span className="touch-hint">Touch anywhere to start</span>
                 </> : null}
               </div>
             </div>
